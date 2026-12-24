@@ -139,6 +139,17 @@ export const TUNING = {
       nasalQ: 4,
     },
   },
+  // 存檔（localStorage）
+  save: {
+    key: 'warmfeet.save',
+    intervalSeconds: 5, // 自動存檔間隔
+    maxElapsed: 1e7, // 合法遊玩秒數上限（超過視為壞檔）
+  },
+  // 重新開始按鈕（左下角）
+  restart: {
+    size: 48, // 按鈕直徑（px），觸控最小 44
+    margin: 12, // 離螢幕邊緣（px）
+  },
   // 取暖、發抖、白茫茫
   warmth: {
     // 取暖圈半徑 = 家長半徑 + 小企鵝半徑 + zoneReach，隨小企鵝長大而變大，確保碰到家長仍進得去

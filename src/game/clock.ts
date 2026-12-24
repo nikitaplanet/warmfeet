@@ -7,9 +7,13 @@ export function dayAt(elapsed: number): number {
   return 1 + Math.floor(elapsed / secondsPerDay);
 }
 
+export function secondsForDay(day: number): number {
+  return (Math.max(1, Math.floor(day)) - 1) * secondsPerDay;
+}
+
 // 以幀 delta 累計遊玩時間；delta 已被限幅，分頁隱藏時自然暫停
 export function createClock(startDay = 1) {
-  let elapsed = (Math.max(1, Math.floor(startDay)) - 1) * secondsPerDay;
+  let elapsed = secondsForDay(startDay);
   return {
     update(dt: number) {
       elapsed += dt;
@@ -17,8 +21,14 @@ export function createClock(startDay = 1) {
     get day() {
       return dayAt(elapsed);
     },
+    get elapsed() {
+      return elapsed;
+    },
+    setElapsed(s: number) {
+      elapsed = s;
+    },
     setDay(n: number) {
-      elapsed = (Math.max(1, Math.floor(n)) - 1) * secondsPerDay;
+      elapsed = secondsForDay(n);
     },
   };
 }

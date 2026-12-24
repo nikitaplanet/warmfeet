@@ -13,7 +13,7 @@ import {
   wakeDistanceFor,
 } from './game/warmth';
 import { createCreche } from './game/creche';
-import { mulberry32, randomSeed } from './game/rng';
+import { mulberry32 } from './game/rng';
 import { createWeather, startWarning, stepWeather } from './game/weather';
 import { createWeatherFx } from './game/weatherFx';
 import { createWorld } from './game/world';
@@ -30,29 +30,25 @@ import { createDebugReadout } from './ui/debugReadout';
 import { createHud } from './ui/hud';
 import { createJoystickView } from './ui/joystick';
 import { createHints, createOverlays } from './ui/overlays';
+import { createRestartButton } from './ui/restartButton';
+import { createAutosave } from './game/autosave';
+import { clearSave, readSave, SAVE_VERSION } from './game/save';
+import { resolveStart, restartGame } from './game/session';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 
-const debug = new URLSearchParams(location.search).has('debug');
-// ?debug&day=N：只在 debug 下從指定天數開始
-const debugDay = Number(new URLSearchParams(location.search).get('day'));
-const startDay =
-  debug && Number.isFinite(debugDay) && debugDay >= 1
-    ? Math.floor(debugDay)
-    : 1;
-const clock = createClock(startDay);
+const params = new URLSearchParams(location.search);
+const debug = params.has('debug');
+const start = resolveStart(params, debug);
+const seed = start.seed;
+const clock = createClock();
+clock.setElapsed(start.elapsed);
+const startDay = clock.day;
 const growth = createGrowth(startDay);
 const dayCounter = createDayCounter();
 
-// 每次載入一個隨機種子；?debug&seed=N 可指定以重現同一個佈局
-const seedText = new URLSearchParams(location.search).get('seed');
-const seedParam = Number(seedText);
-const seed =
-  debug && seedText !== null && Number.isFinite(seedParam) && seedParam >= 0
-    ? Math.floor(seedParam) >>> 0
-    : randomSeed();
 const world = createWorld(seed);
 world.syncCreche(growth.scale);
 const player = createPlayer(growth.scale);
@@ -108,18 +104,40 @@ const hints = createHints();
 const hud = createHud();
 const W = TUNING.warmth;
 const isTouch = window.matchMedia('(pointer: coarse)').matches;
-hints.show(
-  'controls',
-  isTouch
-    ? '拖曳左側移動小企鵝，拖曳右側轉動視角，按「叫」呼喚爸爸媽媽'
-    : '用 WASD 或方向鍵移動，拖曳滑鼠轉動視角，按 E 呼喚爸爸媽媽',
-);
+warmth.state.hp = start.hp;
+warmth.state.temperature = start.temperature;
+if (start.from === 'resumed') {
+  hints.show('resume', `歡迎回來，第 ${startDay} 天`);
+} else if (start.from === 'invalid') {
+  hints.show('saveInvalid', '讀不到上次的進度，從頭開始囉');
+} else {
+  hints.show(
+    'controls',
+    isTouch
+      ? '拖曳左側移動小企鵝，拖曳右側轉動視角，按「叫」呼喚爸爸媽媽'
+      : '用 WASD 或方向鍵移動，拖曳滑鼠轉動視角，按 E 呼喚爸爸媽媽',
+  );
+}
 
 // 白茫茫：0 = 平常，否則為經過秒數
 let whiteoutT = -1;
 const WO_TOTAL = W.whiteoutFadeIn + W.whiteoutHold + W.whiteoutFadeOut;
 const idleInput = { move: { x: 0, y: 0 }, consumeLook: () => ({ x: 0, y: 0 }) };
 let teleported = false;
+
+const autosave = createAutosave(() =>
+  whiteoutT >= 0 || warmth.state.hp <= 0
+    ? null
+    : {
+        version: SAVE_VERSION,
+        seed,
+        elapsed: clock.elapsed,
+        hp: warmth.state.hp,
+        temperature: warmth.state.temperature,
+        savedAt: Date.now(),
+      },
+);
+const restart = createRestartButton(() => restartGame(autosave.stop));
 
 const showReadout = debug ? createDebugReadout(seed) : null;
 if (debug) {
@@ -200,6 +218,14 @@ if (debug) {
     setHp(n: number) {
       warmth.state.hp = Math.min(100, Math.max(0, n));
     },
+    save: {
+      read() {
+        const r = readSave();
+        return r.status === 'ok' ? r.data : null;
+      },
+      clear: clearSave,
+      saveNow: autosave.flush,
+    },
   };
   // ?spawn=x,z：只在 debug 下把小企鵝放到指定位置
   const spawn = new URLSearchParams(location.search)
@@ -230,23 +256,20 @@ renderer.setAnimationLoop((time) => {
   const dt = Math.min(timer.getDelta(), MAX_DT);
 
   clock.update(dt);
+  autosave.update(dt);
   const scale = growth.update(dt, clock.day);
   player.setScale(scale);
   weather = stepWeather(weather, dt, weatherRand);
 
   const frozen =
     whiteoutT >= 0 && whiteoutT < W.whiteoutFadeIn + W.whiteoutHold;
-  player.update(
-    dt,
-    frozen ? idleInput : input,
-    rig.yaw,
-    world.obstacles,
-    world.island.edgeRadius,
-  );
+  const locked = frozen || restart.isOpen();
+  const active = locked ? idleInput : input;
+  player.update(dt, active, rig.yaw, world.obstacles, world.island.edgeRadius);
   const squeezing = creche.update(dt, weather, player, scale);
   player.setSlow(squeezing ? TUNING.creche.squeezeSpeedFactor : 1);
   neighbours = countNeighbours(world.creche, player.state, player.radius);
-  rig.update(dt, player.state, input.consumeLook(), scale);
+  rig.update(dt, player.state, active.consumeLook(), scale);
   rig.camera.updateMatrixWorld();
   const pp = screenPoint(
     rig.camera,
@@ -260,7 +283,7 @@ renderer.setAnimationLoop((time) => {
     pp.x <= window.innerWidth &&
     pp.y >= 0 &&
     pp.y <= window.innerHeight;
-  if (input.consumeCall() && whiteoutT < 0) call.tryCall();
+  if (input.consumeCall() && whiteoutT < 0 && !restart.isOpen()) call.tryCall();
   call.update(dt);
   world.setParentGlow(call.parentGlow);
   callButton.setCooling(call.cooldownLeft > 0);
