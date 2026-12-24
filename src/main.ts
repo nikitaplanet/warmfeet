@@ -6,8 +6,25 @@ import { createFollowCamera } from './game/camera';
 import { createGrowth } from './game/growth';
 import { createInput } from './game/input';
 import { createPlayer } from './game/player';
-import { createWarmth, shiverAmount, wakeDistanceFor } from './game/warmth';
+import {
+  countNeighbours,
+  createWarmth,
+  shiverAmount,
+  wakeDistanceFor,
+} from './game/warmth';
+import { createCreche } from './game/creche';
+import { mulberry32, randomSeed } from './game/rng';
+import { createWeather, startWarning, stepWeather } from './game/weather';
+import { createWeatherFx } from './game/weatherFx';
 import { createWorld } from './game/world';
+import { createCall } from './game/call';
+import { createCallAudio } from './game/callAudio';
+import { generateCalls } from './game/callPattern';
+import { createCallButton } from './ui/callButton';
+import { createCallFx } from './ui/callFx';
+import { createEdgeArrow, relativeAngle } from './ui/edgeArrow';
+import { screenPoint } from './ui/screenPoint';
+import { createWeatherBanner } from './ui/weatherBanner';
 import { createDayCounter } from './ui/dayCounter';
 import { createDebugReadout } from './ui/debugReadout';
 import { createHud } from './ui/hud';
@@ -29,11 +46,61 @@ const clock = createClock(startDay);
 const growth = createGrowth(startDay);
 const dayCounter = createDayCounter();
 
-const world = createWorld();
+// 每次載入一個隨機種子；?debug&seed=N 可指定以重現同一個佈局
+const seedText = new URLSearchParams(location.search).get('seed');
+const seedParam = Number(seedText);
+const seed =
+  debug && seedText !== null && Number.isFinite(seedParam) && seedParam >= 0
+    ? Math.floor(seedParam) >>> 0
+    : randomSeed();
+const world = createWorld(seed);
+world.syncCreche(growth.scale);
 const player = createPlayer(growth.scale);
+// 起點：家長前方（+z 側），面向家長
+player.placeAt(
+  world.parent.x,
+  world.parent.z + TUNING.player.startOffset,
+  Math.PI,
+);
 world.scene.add(player.object);
 const rig = createFollowCamera(player.state, growth.scale);
+const creche = createCreche(
+  world.creche,
+  world.crecheSpot,
+  world.adultObstacles,
+  world.island.edgeRadius,
+  mulberry32(seed ^ 0x51ed270b),
+  world.syncCreche,
+);
+const weatherRand = mulberry32(seed ^ 0x9e3779b9);
+// ?debug&blizzardIn=N：第一次預警在載入後 N 秒
+const blizzardIn = Number(
+  new URLSearchParams(location.search).get('blizzardIn'),
+);
+let weather = createWeather(
+  weatherRand,
+  debug && Number.isFinite(blizzardIn) && blizzardIn > 0
+    ? blizzardIn
+    : undefined,
+);
+const weatherFx = createWeatherFx(world, rig.camera);
+const banner = createWeatherBanner();
+const crecheArrow = createEdgeArrow(TUNING.crecheArrow);
+const parentArrow = createEdgeArrow(TUNING.parentArrow);
+let neighbours = 0;
 const input = createInput(canvas, createJoystickView());
+// 按鈕要早於白幕建立，白茫茫時才會被蓋住
+const callButton = createCallButton(input.setCallHeld);
+const calls = generateCalls(seed, world.adultObstacles.length - 1);
+const callAudio = createCallAudio();
+const call = createCall(world.adultObstacles, calls, player.state, callAudio);
+const callFx = createCallFx(
+  rig.camera,
+  world.adultObstacles,
+  player.state,
+  () => TUNING.player.height * growth.scale,
+);
+let parentOnScreen = true;
 
 const warmth = createWarmth();
 const overlays = createOverlays();
@@ -44,8 +111,8 @@ const isTouch = window.matchMedia('(pointer: coarse)').matches;
 hints.show(
   'controls',
   isTouch
-    ? '拖曳左側移動小企鵝，拖曳右側轉動視角'
-    : '用 WASD 或方向鍵移動，拖曳滑鼠轉動視角',
+    ? '拖曳左側移動小企鵝，拖曳右側轉動視角，按「叫」呼喚爸爸媽媽'
+    : '用 WASD 或方向鍵移動，拖曳滑鼠轉動視角，按 E 呼喚爸爸媽媽',
 );
 
 // 白茫茫：0 = 平常，否則為經過秒數
@@ -54,11 +121,19 @@ const WO_TOTAL = W.whiteoutFadeIn + W.whiteoutHold + W.whiteoutFadeOut;
 const idleInput = { move: { x: 0, y: 0 }, consumeLook: () => ({ x: 0, y: 0 }) };
 let teleported = false;
 
-const showReadout = debug ? createDebugReadout() : null;
+const showReadout = debug ? createDebugReadout(seed) : null;
 if (debug) {
   (window as unknown as { __warmfeet: unknown }).__warmfeet = {
     player: player.state,
     parent: world.parent,
+    seed,
+    crecheSpot: world.crecheSpot,
+    chickCount: world.creche.length,
+    adultCount: world.adultObstacles.length - 1,
+    chicks: world.creche,
+    adults: world.adultObstacles,
+    edgeRadius: world.island.edgeRadius,
+    renderer: renderer.info,
     get temperature() {
       return warmth.state.temperature;
     },
@@ -70,6 +145,45 @@ if (debug) {
     },
     get drainRate() {
       return warmth.drain;
+    },
+    get weather() {
+      return {
+        state: weather.phase,
+        intensity: weather.intensity,
+        timeLeft: weather.timeLeft,
+      };
+    },
+    get neighbours() {
+      return neighbours;
+    },
+    startBlizzard() {
+      weather = startWarning(weather, weatherRand);
+    },
+    parentCall: calls.parent,
+    call() {
+      call.tryCall(true);
+    },
+    get lastAnswers() {
+      return call.last.map((a) => ({
+        who: a.kind,
+        adult: a.adult,
+        pattern: a.pattern,
+        delay: a.delay,
+        distance: a.distance,
+      }));
+    },
+    get parentOnScreen() {
+      return parentOnScreen;
+    },
+    get audioState() {
+      return callAudio.state;
+    },
+    get tonesScheduled() {
+      return callAudio.tones;
+    },
+    setPlayer(x: number, z: number) {
+      player.placeAt(x, z, player.state.heading);
+      rig.update(1, player.state, { x: 0, y: 0 }, growth.scale);
     },
     get day() {
       return clock.day;
@@ -118,17 +232,52 @@ renderer.setAnimationLoop((time) => {
   clock.update(dt);
   const scale = growth.update(dt, clock.day);
   player.setScale(scale);
+  weather = stepWeather(weather, dt, weatherRand);
 
   const frozen =
     whiteoutT >= 0 && whiteoutT < W.whiteoutFadeIn + W.whiteoutHold;
-  player.update(dt, frozen ? idleInput : input, rig.yaw, world.obstacles);
+  player.update(
+    dt,
+    frozen ? idleInput : input,
+    rig.yaw,
+    world.obstacles,
+    world.island.edgeRadius,
+  );
+  const squeezing = creche.update(dt, weather, player, scale);
+  player.setSlow(squeezing ? TUNING.creche.squeezeSpeedFactor : 1);
+  neighbours = countNeighbours(world.creche, player.state, player.radius);
   rig.update(dt, player.state, input.consumeLook(), scale);
+  rig.camera.updateMatrixWorld();
+  const pp = screenPoint(
+    rig.camera,
+    world.parent.x,
+    TUNING.world.adultHeight * 0.5,
+    world.parent.z,
+  );
+  parentOnScreen =
+    pp.front &&
+    pp.x >= 0 &&
+    pp.x <= window.innerWidth &&
+    pp.y >= 0 &&
+    pp.y <= window.innerHeight;
+  if (input.consumeCall() && whiteoutT < 0) call.tryCall();
+  call.update(dt);
+  world.setParentGlow(call.parentGlow);
+  callButton.setCooling(call.cooldownLeft > 0);
 
   if (whiteoutT < 0) {
-    warmth.update(dt, player.state, world.parent, player.radius);
+    warmth.update(
+      dt,
+      player.state,
+      world.parent,
+      player.radius,
+      neighbours,
+      weather,
+    );
     if (warmth.state.hp <= 0) {
       whiteoutT = 0;
       teleported = false;
+      call.clear();
     }
   } else {
     whiteoutT += dt;
@@ -168,14 +317,16 @@ renderer.setAnimationLoop((time) => {
   const hp = warmth.state.hp;
   // 白茫茫期間不顯示狀態文字
   const live = whiteoutT < 0;
-  const drain = live ? warmth.drain : 0;
+  const source = live ? warmth.source : null;
   player.setShiver(shiverAmount(temp));
   overlays.setFrost(temp);
-  overlays.setWarm(
-    warmth.inZone && (temp < TUNING.bodyTemp.max || hp < TUNING.hp.max),
-  );
-  hud.set(hp, temp, drain, live && warmth.inZone && temp < TUNING.bodyTemp.max);
-  if (drain > 0) {
+  const warming =
+    live &&
+    (source === 'huddleCentre' || (source === 'parent' && warmth.rate > 0)) &&
+    (temp < TUNING.bodyTemp.max || hp < TUNING.hp.max);
+  overlays.setWarm(warming);
+  hud.set(hp, temp, live ? warmth.rate : 0, source);
+  if (live && warmth.drain > 0 && warmth.rate < 0 && weather.phase === 'calm') {
     hints.show('cold', '離爸爸媽媽太遠會失溫，回到腳邊暖一暖吧');
   }
   dayCounter.set(clock.day);
@@ -187,7 +338,23 @@ renderer.setAnimationLoop((time) => {
     hp,
     clock.day,
     scale,
+    weather.phase,
+    neighbours,
   );
+  weatherFx.update(dt, weather);
+  banner.set(weather.phase);
+  const inCentre = neighbours >= TUNING.huddle.centreMin;
+  const needArrow = weather.phase !== 'calm' && !inCentre;
+  const cp = crecheArrow.set(
+    needArrow,
+    needArrow ? relativeAngle(player.state, world.crecheSpot, rig.yaw) : 0,
+  );
+  parentArrow.set(
+    whiteoutT < 0 && !parentOnScreen,
+    relativeAngle(player.state, world.parent, rig.yaw),
+    cp ? [cp] : [],
+  );
+  callFx.update(dt, call, parentOnScreen, parentArrow);
 
   renderer.render(world.scene, rig.camera);
 });

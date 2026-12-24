@@ -1,4 +1,5 @@
 import { TUNING } from '../config/tuning';
+import type { WarmthSource } from '../game/warmth';
 
 const B = TUNING.bodyTemp;
 const H = TUNING.hp;
@@ -31,8 +32,13 @@ export function createHud() {
   const tempEl = part('.hud-temp');
   const status = root.querySelector<HTMLElement>('.hud-status')!;
   return {
-    // drain > 0：體溫下降中；recovering：在家長腳邊回暖
-    set(hp: number, temperature: number, drain: number, recovering: boolean) {
+    // rate：目前每秒體溫變化；source：目前取用的熱源（null = 不顯示）
+    set(
+      hp: number,
+      temperature: number,
+      rate: number,
+      source: WarmthSource | null,
+    ) {
       hpEl.fill.style.width = `${(hp / H.max) * 100}%`;
       hpEl.value.textContent = String(Math.ceil(hp));
       tempEl.fill.style.width = `${(temperature / B.max) * 100}%`;
@@ -40,12 +46,17 @@ export function createHud() {
       // 橘 (30°) → 冷藍 (205°)
       const k = 1 - temperature / B.max;
       tempEl.fill.style.background = `hsl(${30 + 175 * k} 80% 58%)`;
+      const loss = `−${Math.abs(rate).toFixed(1)}/秒`;
       status.textContent =
-        drain > 0
-          ? `失溫中 −${drain.toFixed(1)}/秒`
-          : recovering
-            ? '取暖中'
-            : '';
+        source === 'huddleCentre'
+          ? '抱團取暖中'
+          : source === 'huddleEdge'
+            ? `擠在外圍 ${loss}`
+            : rate < 0
+              ? `失溫中 ${loss}`
+              : source === 'parent' && temperature < B.max
+                ? '取暖中'
+                : '';
     },
   };
 }

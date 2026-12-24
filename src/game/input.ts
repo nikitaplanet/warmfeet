@@ -10,6 +10,10 @@ export interface Input {
   move: { x: number; y: number };
   /** 累積的視角拖曳像素，由 consumeLook 取走 */
   consumeLook(): { x: number; y: number };
+  /** 按下或按住「叫」；每幀呼叫一次，按下的記號會被清掉，按住則持續為 true */
+  consumeCall(): boolean;
+  /** 觸控「叫」按鈕按下／放開 */
+  setCallHeld(held: boolean): void;
 }
 
 interface Pointer {
@@ -31,6 +35,8 @@ export function createInput(
   let lookX = 0;
   let lookY = 0;
 
+  let callPressed = false;
+  let callHeld = false;
   const move = { x: 0, y: 0 };
 
   function updateMove() {
@@ -60,18 +66,25 @@ export function createInput(
     'ArrowRight',
   ]);
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyE' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat) callPressed = true;
+      callHeld = true;
+      return;
+    }
     if (!moveKeys.has(e.code)) return;
     e.preventDefault();
     keys.add(e.code);
     updateMove();
   });
   window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyE') callHeld = false;
     keys.delete(e.code);
     updateMove();
   });
   // 視窗失焦時清除按住的按鍵
   window.addEventListener('blur', () => {
     keys.clear();
+    callHeld = false;
     updateMove();
   });
 
@@ -143,6 +156,15 @@ export function createInput(
 
   return {
     move,
+    consumeCall() {
+      const r = callPressed || callHeld;
+      callPressed = false;
+      return r;
+    },
+    setCallHeld(held) {
+      callHeld = held;
+      if (held) callPressed = true;
+    },
     consumeLook() {
       const out = { x: lookX, y: lookY };
       lookX = 0;
