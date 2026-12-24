@@ -28,7 +28,8 @@ export const TUNING = {
   },
   // 取暖、發抖、白茫茫
   warmth: {
-    zoneRadius: 0.8, // 家長腳邊取暖圈半徑（需大於家長碰撞半徑 + 小企鵝半徑）
+    // 取暖圈半徑 = 家長半徑 + 小企鵝半徑 + zoneReach，隨小企鵝長大而變大，確保碰到家長仍進得去
+    zoneReach: 0.36,
     shiverBelow: 40, // 低於此體溫開始發抖
     shiverMaxOffset: 0.012, // 體溫 0 時的最大抖動位移（公尺）
     shiverFrequency: 38, // 抖動頻率（弧度/秒）
@@ -40,7 +41,7 @@ export const TUNING = {
     whiteoutFadeIn: 0.9, // 淡入白（秒）
     whiteoutHold: 0.5, // 全白停留（秒）
     whiteoutFadeOut: 1.3, // 淡出白（秒），此時已可移動
-    wakeDistance: 0.55, // 醒來時離家長中心的距離
+    wakeGap: 0.11, // 醒來時與家長碰撞邊緣的間隙（距離 = 兩半徑 + 此值）
     hintSeconds: 6, // 提示顯示時間
   },
   // 飽足度
@@ -54,11 +55,12 @@ export const TUNING = {
   },
   // 玩家（小企鵝）
   player: {
-    walkSpeed: 1.2, // 公尺/秒
+    walkSpeed: 1.2, // 公尺/秒（第 1 天）
+    walkSpeedMax: 1.6, // 公尺/秒（長到最大時）
     accelTime: 0.15, // 加速時間常數（秒）
     decelTime: 0.12, // 減速時間常數（秒）
     turnRate: 12, // 轉向平滑係數（越大越快）
-    radius: 0.14, // 碰撞半徑
+    radius: 0.14, // 碰撞半徑（scale 1 時）
     height: 0.3,
     waddleFrequency: 9, // 搖擺相位速度（弧度/秒，滿速時）
     waddleRoll: 0.18, // 左右傾角（弧度）
@@ -66,7 +68,16 @@ export const TUNING = {
     startX: 0,
     startZ: -1.95, // 開場就站在家長腳邊的取暖圈內
   },
-  // 鏡頭
+  // 時間與成長
+  clock: {
+    secondsPerDay: 12, // 一天 = 12 秒遊玩時間（150 天約 30 分鐘）
+  },
+  growth: {
+    fullGrownDay: 150, // 第 1 天 scale 1，到這天長到最大
+    maxScale: 2.67, // 約 0.8 公尺高
+    easeSeconds: 1, // 跨天時長大的緩動時間
+  },
+  // 鏡頭（distance、targetHeight、minHeight 為 scale 1 的值，會隨 scale 放大）
   camera: {
     fov: 60,
     distance: 1.4, // 與小企鵝的距離

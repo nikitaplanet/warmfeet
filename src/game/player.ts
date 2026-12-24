@@ -25,6 +25,10 @@ export interface Player {
   ): void;
   /** 發抖強度 0–1，只影響模型的視覺偏移 */
   setShiver(amount: number): void;
+  /** 目前碰撞半徑（隨大小變化） */
+  readonly radius: number;
+  /** 設定大小倍率（模型、碰撞、走速一起變） */
+  setScale(scale: number): void;
   /** 傳送並清除速度 */
   placeAt(x: number, z: number, heading: number): void;
 }
@@ -68,7 +72,7 @@ function approachAngle(a: number, b: number, t: number) {
   return a + d * t;
 }
 
-export function createPlayer(): Player {
+export function createPlayer(startScale = 1): Player {
   const { root, visual } = makeChick();
   const state: PlayerState = {
     x: P.startX,
@@ -78,6 +82,15 @@ export function createPlayer(): Player {
     heading: Math.PI, // 起始面向家長（-z）
     speed: 0,
   };
+  let radius: number = P.radius;
+  let walkSpeed: number = P.walkSpeed;
+  function setScale(s: number) {
+    radius = P.radius * s;
+    const k = (s - 1) / (TUNING.growth.maxScale - 1);
+    walkSpeed = P.walkSpeed + (P.walkSpeedMax - P.walkSpeed) * k;
+    root.scale.setScalar(s);
+  }
+  setScale(startScale);
   let phase = 0;
   let shiver = 0;
   let shiverPhase = 0;
@@ -93,8 +106,8 @@ export function createPlayer(): Player {
     const cos = Math.cos(cameraYaw);
     const mx = input.move.x;
     const mz = input.move.y;
-    const tx = (mx * cos + mz * sin) * P.walkSpeed;
-    const tz = (-mx * sin + mz * cos) * P.walkSpeed;
+    const tx = (mx * cos + mz * sin) * walkSpeed;
+    const tz = (-mx * sin + mz * cos) * walkSpeed;
 
     const targetLen = Math.hypot(tx, tz);
     const tau = targetLen > 0.01 ? P.accelTime : P.decelTime;
@@ -105,7 +118,7 @@ export function createPlayer(): Player {
     state.z += state.vz * dt;
 
     // 圓形邊界與成年企鵝的推出
-    const maxR = TUNING.world.walkRadius - P.radius;
+    const maxR = TUNING.world.walkRadius - radius;
     const d = Math.hypot(state.x, state.z);
     if (d > maxR) {
       state.x *= maxR / d;
@@ -115,7 +128,7 @@ export function createPlayer(): Player {
       const dx = state.x - o.x;
       const dz = state.z - o.z;
       const dist = Math.hypot(dx, dz);
-      const min = o.r + P.radius;
+      const min = o.r + radius;
       if (dist < min) {
         const nx = dist > 1e-6 ? dx / dist : 1;
         const nz = dist > 1e-6 ? dz / dist : 0;
@@ -125,7 +138,7 @@ export function createPlayer(): Player {
     }
 
     state.speed = Math.hypot(state.vx, state.vz);
-    const ratio = Math.min(state.speed / P.walkSpeed, 1);
+    const ratio = Math.min(state.speed / walkSpeed, 1);
 
     if (targetLen > 0.01) {
       const want = Math.atan2(tx, tz);
@@ -142,7 +155,7 @@ export function createPlayer(): Player {
 
     // 發抖：只動模型的偏移，不改邏輯位置
     shiverPhase += dt * TUNING.warmth.shiverFrequency;
-    const amp = shiver * TUNING.warmth.shiverMaxOffset;
+    const amp = shiver * TUNING.warmth.shiverMaxOffset; // 模型本地座標，會隨 root 縮放
     visual.position.x = Math.sin(shiverPhase) * amp;
     visual.position.z = Math.sin(shiverPhase * 1.3 + 1) * amp * 0.5;
 
@@ -166,6 +179,10 @@ export function createPlayer(): Player {
     setShiver(amount) {
       shiver = amount;
     },
+    get radius() {
+      return radius;
+    },
+    setScale,
     placeAt,
   };
 }

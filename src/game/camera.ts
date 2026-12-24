@@ -10,24 +10,33 @@ export interface FollowCamera {
     dt: number,
     target: { x: number; z: number },
     look: { x: number; y: number },
+    scale: number,
   ): void;
 }
 
-export function createFollowCamera(startTarget: {
-  x: number;
-  z: number;
-}): FollowCamera {
+export function createFollowCamera(
+  startTarget: { x: number; z: number },
+  startScale = 1,
+): FollowCamera {
   const camera = new THREE.PerspectiveCamera(C.fov, 1, 0.05, 200);
   let yaw = 0; // 0 = 鏡頭在目標的 +z 側，朝 -z 看
   let pitch: number = C.initialPitch;
-  const focus = new THREE.Vector3(startTarget.x, C.targetHeight, startTarget.z);
+  const focus = new THREE.Vector3(
+    startTarget.x,
+    C.targetHeight * startScale,
+    startTarget.z,
+  );
+  let scale = startScale;
 
   function place() {
     const cp = Math.cos(pitch);
     camera.position.set(
-      focus.x + Math.sin(yaw) * cp * C.distance,
-      Math.max(focus.y + Math.sin(pitch) * C.distance, C.minHeight),
-      focus.z + Math.cos(yaw) * cp * C.distance,
+      focus.x + Math.sin(yaw) * cp * C.distance * scale,
+      Math.max(
+        focus.y + Math.sin(pitch) * C.distance * scale,
+        C.minHeight * scale,
+      ),
+      focus.z + Math.cos(yaw) * cp * C.distance * scale,
     );
     camera.lookAt(focus);
   }
@@ -38,7 +47,8 @@ export function createFollowCamera(startTarget: {
     get yaw() {
       return yaw;
     },
-    update(dt, target, look) {
+    update(dt, target, look, s) {
+      scale = s;
       yaw -= look.x * C.lookSensitivity;
       pitch = THREE.MathUtils.clamp(
         pitch - look.y * C.lookSensitivity,
@@ -49,7 +59,7 @@ export function createFollowCamera(startTarget: {
       const k = 1 - Math.exp(-dt * C.followSharpness);
       focus.x += (target.x - focus.x) * k;
       focus.z += (target.z - focus.z) * k;
-      focus.y = C.targetHeight;
+      focus.y = C.targetHeight * scale;
       place();
     },
   };

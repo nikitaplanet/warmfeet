@@ -53,6 +53,7 @@ body {
   position: fixed;
   bottom: max(6px, env(safe-area-inset-bottom));
   left: max(8px, env(safe-area-inset-left));
+  max-width: calc(100vw - 140px); /* 讓出右下角天數 */
   font: 12px monospace;
   color: #1c3550;
   pointer-events: none;
@@ -177,4 +178,21 @@ body {
   margin-left: 10px;
   min-height: 1.3em;
   text-shadow: 0 0 4px rgba(255, 255, 255, 0.9);
+}
+
+.day-counter {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  padding: 4px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.82);
+  color: #1c3550;
+  font:
+    600 clamp(13px, 3.4vw, 16px) / 1.3 system-ui,
+    'Noto Sans TC',
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
 }
