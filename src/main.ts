@@ -7,6 +7,7 @@ import { createPlayer } from './game/player';
 import { createWarmth, shiverAmount } from './game/warmth';
 import { createWorld } from './game/world';
 import { createDebugReadout } from './ui/debugReadout';
+import { createHud } from './ui/hud';
 import { createJoystickView } from './ui/joystick';
 import { createHints, createOverlays } from './ui/overlays';
 
@@ -23,6 +24,7 @@ const input = createInput(canvas, createJoystickView());
 const warmth = createWarmth();
 const overlays = createOverlays();
 const hints = createHints();
+const hud = createHud();
 const W = TUNING.warmth;
 const isTouch = window.matchMedia('(pointer: coarse)').matches;
 hints.show(
@@ -47,10 +49,31 @@ if (debug) {
     get temperature() {
       return warmth.state.temperature;
     },
+    get hp() {
+      return warmth.state.hp;
+    },
+    get distance() {
+      return warmth.distance;
+    },
+    get drainRate() {
+      return warmth.drain;
+    },
     setTemperature(n: number) {
       warmth.state.temperature = Math.min(100, Math.max(0, n));
     },
+    setHp(n: number) {
+      warmth.state.hp = Math.min(100, Math.max(0, n));
+    },
   };
+  // ?spawn=x,z：只在 debug 下把小企鵝放到指定位置
+  const spawn = new URLSearchParams(location.search)
+    .get('spawn')
+    ?.split(',')
+    .map(Number);
+  if (spawn?.length === 2 && spawn.every(Number.isFinite)) {
+    player.placeAt(spawn[0], spawn[1], 0);
+    rig.update(1, player.state, { x: 0, y: 0 });
+  }
 }
 
 function resize() {
@@ -77,7 +100,7 @@ renderer.setAnimationLoop((time) => {
 
   if (whiteoutT < 0) {
     warmth.update(dt, player.state, world.parent);
-    if (warmth.state.temperature <= 0) {
+    if (warmth.state.hp <= 0) {
       whiteoutT = 0;
       teleported = false;
     }
@@ -96,6 +119,7 @@ renderer.setAnimationLoop((time) => {
         p.z + Math.cos(dir) * W.wakeDistance,
         dir + Math.PI,
       );
+      warmth.state.hp = W.restoreHp;
       warmth.state.temperature = W.restoreTemp;
       teleported = true;
     }
@@ -114,13 +138,20 @@ renderer.setAnimationLoop((time) => {
   }
 
   const temp = warmth.state.temperature;
+  const hp = warmth.state.hp;
+  // 白茫茫期間不顯示狀態文字
+  const live = whiteoutT < 0;
+  const drain = live ? warmth.drain : 0;
   player.setShiver(shiverAmount(temp));
   overlays.setFrost(temp);
-  overlays.setWarm(warmth.inZone && temp < TUNING.bodyTemp.max);
-  if (temp < W.coldHintBelow) {
-    hints.show('cold', '好冷喔⋯⋯回到爸爸媽媽的腳邊暖一暖吧');
+  overlays.setWarm(
+    warmth.inZone && (temp < TUNING.bodyTemp.max || hp < TUNING.hp.max),
+  );
+  hud.set(hp, temp, drain, live && warmth.inZone && temp < TUNING.bodyTemp.max);
+  if (drain > 0) {
+    hints.show('cold', '離爸爸媽媽太遠會失溫，回到腳邊暖一暖吧');
   }
-  showReadout?.(player.state.x, player.state.z, temp);
+  showReadout?.(player.state.x, player.state.z, warmth.distance, temp, hp);
 
   renderer.render(world.scene, rig.camera);
 });

@@ -4,14 +4,27 @@ export const TUNING = {
   bodyTemp: {
     min: 0,
     max: 100,
+    // 0.1 版：離家長中心超過 safeRadius（公尺）後依距離失溫
+    safeRadius: 4,
+    baseDrain: 1, // 剛過安全半徑時每秒掉的體溫
+    drainPerMetre: 0.25, // 每多一公尺，每秒多掉的體溫
+    maxDrain: 8, // 每秒掉溫上限
     // 每秒體溫變化
     perSecond: {
       broodPouch: 12, // 在育兒袋內
       huddleCentre: 6, // 擠擠團中心
       huddleEdge: -0.5, // 擠擠團邊緣
-      stillAirIce: -2, // 無風冰面
+      stillAirIce: -2, // 無風冰面（0.1 版不用，改用下方距離規則）
       strongWind: -4, // 強風
     },
+  },
+  // 生命值
+  hp: {
+    min: 0,
+    max: 100,
+    start: 100,
+    drainAtZeroTemp: 4, // 體溫 0 時每秒扣 HP
+    recoverInZone: 6, // 取暖圈內每秒回 HP
   },
   // 取暖、發抖、白茫茫
   warmth: {
@@ -19,7 +32,8 @@ export const TUNING = {
     shiverBelow: 40, // 低於此體溫開始發抖
     shiverMaxOffset: 0.012, // 體溫 0 時的最大抖動位移（公尺）
     shiverFrequency: 38, // 抖動頻率（弧度/秒）
-    restoreTemp: 60, // 白茫茫醒來後的體溫
+    restoreHp: 60, // 白茫茫醒來後的 HP
+    restoreTemp: 30, // 白茫茫醒來後的體溫
     coldHintBelow: 60, // 第一次低於此值顯示提示
     frostStartBelow: 70, // 低於此值霜開始出現
     frostCurve: 0.8, // 霜強度曲線指數
